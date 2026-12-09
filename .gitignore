@@ -1,0 +1,16 @@
+# Données et index (trop lourds pour Git)
+data/raw/
+data/processed/
+qdrant_storage/
+*.npy
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+# Secrets
+.env
+# Éditeurs
+.vscode/
+.idea/
