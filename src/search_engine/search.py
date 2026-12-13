@@ -105,6 +105,7 @@ class SearchEngine:
     def search_text(self, query: str, filters: Optional[Filters] = None,
                     limit: int = 10, candidates: int = 50) -> list[SearchResult]:
         """Texte -> vecteur, comparé aux images ET aux textes produits, puis fusion RRF."""
+        candidates = max(candidates, limit)
         qv = self.encoder.encode_texts([query])[0]
         by_image = self._query(qv, "image", filters, candidates)
         by_text = self._query(qv, "text", filters, candidates)
@@ -116,10 +117,28 @@ class SearchEngine:
         qv = self.encoder.encode_images([image])[0]
         return self._query(qv, "image", filters, limit)
 
-    def similar_products(self, product_id: int, limit: int = 10) -> list[SearchResult]:
-        path = self.catalog.loc[product_id, "image_path"]
-        results = self.search_image(path, limit=limit + 1)
+    def similar_products(self, product_id: int, limit: int = 10,
+                         filters: Optional[Filters] = None) -> list[SearchResult]:
+        """Produits visuellement proches, à partir du vecteur image déjà stocké dans Qdrant
+        (pas besoin de ré-encoder la photo). Le produit lui-même est exclu."""
+        if product_id not in self.catalog.index:
+            raise KeyError(product_id)
+        points = self.client.retrieve(self.collection, ids=[int(product_id)],
+                                      with_vectors=["image"])
+        if points and points[0].vector:
+            vector = points[0].vector["image"] if isinstance(points[0].vector, dict) \
+                else points[0].vector
+            qv = np.asarray(vector, dtype=np.float32)
+        else:  # vecteur absent : on ré-encode l'image
+            qv = self.encoder.encode_images([self.catalog.loc[product_id, "image_path"]])[0]
+        results = self._query(qv, "image", filters, limit + 1)
         return [r for r in results if r.product_id != product_id][:limit]
+
+    def get_product(self, product_id: int) -> Optional[dict]:
+        """Fiche d'un produit (None s'il n'existe pas)."""
+        if product_id not in self.catalog.index:
+            return None
+        return self._payload(int(product_id))
 
     # ---------- solution de référence : mots-clés ----------
     def search_bm25(self, query: str, filters: Optional[Filters] = None,
@@ -137,6 +156,7 @@ class SearchEngine:
                       vector_weight: float = HYBRID_VECTOR_WEIGHT,
                       bm25_weight: float = HYBRID_BM25_WEIGHT) -> list[SearchResult]:
         """Vecteurs (image + texte) + BM25, fusionnés par RRF pondérée."""
+        candidates = max(candidates, limit)
         vector_results = self.search_text(query, filters, limit=candidates, candidates=candidates)
         bm25_results = self.search_bm25(query, filters, limit=candidates)
         return self._fuse([vector_results, bm25_results], limit,
@@ -151,7 +171,9 @@ class SearchEngine:
 
     def _payload(self, pid: int) -> dict:
         row = self.catalog.loc[pid]
-        return {"productDisplayName": row["productDisplayName"],
+        return {"id": int(pid), "productDisplayName": row["productDisplayName"],
                 "articleType": row["articleType"], "baseColour": row["baseColour"],
                 "gender": row["gender"], "masterCategory": row["masterCategory"],
+                "subCategory": row["subCategory"], "usage": row["usage"],
+                "season": row["season"],
                 "price_mad": float(row["price_mad"]), "image_path": row["image_path"]}

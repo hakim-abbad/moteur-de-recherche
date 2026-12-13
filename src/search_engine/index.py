@@ -22,7 +22,13 @@ KEYWORD_FIELDS = ["gender", "masterCategory", "subCategory", "articleType", "bas
 
 
 def get_client() -> QdrantClient:
-    """Qdrant en mode local (fichiers sur disque) : aucun serveur nécessaire en dev."""
+    """Qdrant serveur si QDRANT_URL est défini, sinon mode local (fichiers sur disque).
+
+    Attention : en mode local, un seul processus peut ouvrir l'index à la fois
+    (arrêter l'API avant de lancer l'évaluation, ou utiliser un serveur Qdrant).
+    """
+    if settings.qdrant_url:
+        return QdrantClient(url=settings.qdrant_url, timeout=30)
     return QdrantClient(path=str(settings.qdrant_path))
 
 

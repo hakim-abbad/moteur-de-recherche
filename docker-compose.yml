@@ -1,0 +1,138 @@
+# Architecture microservices (Python) — voir docs/ARCHITECTURE.md
+#
+#   navigateur ──> Traefik :8080 ──┬── /api/search, /api/products, /api/facets ──> search-service (x2)
+#   (passerelle,                   ├── /api/auth, /api/me, /api/feedback, /api/admin ──> user-service
+#    limitation de débit,          └── /  ──> frontend (React servi par nginx)
+#    équilibrage de charge)
+#   search-service ──(HTTPX + circuit breaker, DNS Docker « user-service »)──> user-service
+#   search-service ──> qdrant        user-service ──> postgres
+#
+# Lancer :     docker compose up -d --build                 puis  http://localhost:8080
+# Indexer :    docker compose run --rm search-service python scripts/build_index.py --reuse
+# Tableau de bord Traefik : http://localhost:8081
+
+x-search-labels: &search-labels
+  traefik.enable: "true"
+  traefik.http.routers.search.rule: PathPrefix(`/api/search`) || PathPrefix(`/api/products`) || PathPrefix(`/api/facets`)
+  traefik.http.routers.search.entrypoints: web
+  traefik.http.routers.search.middlewares: strip-api@docker,search-ratelimit@docker
+  traefik.http.services.search.loadbalancer.server.port: "8000"
+  traefik.http.services.search.loadbalancer.healthcheck.path: /health
+  traefik.http.services.search.loadbalancer.healthcheck.interval: 10s
+  # Middlewares partagés (déclarés une fois, utilisables par tous les routeurs)
+  traefik.http.middlewares.strip-api.stripprefix.prefixes: /api
+  traefik.http.middlewares.search-ratelimit.ratelimit.average: "20"
+  traefik.http.middlewares.search-ratelimit.ratelimit.burst: "40"
+  traefik.http.middlewares.search-ratelimit.ratelimit.period: 1s
+
+services:
+  traefik:
+    image: traefik:v3.3
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --api.dashboard=true
+      - --api.insecure=true          # tableau de bord sans authentification : TP uniquement
+      - --accesslog=true
+      - --ping=true
+    ports:
+      - "8080:80"                    # point d'entrée unique de l'application
+      - "8081:8080"                  # tableau de bord Traefik
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+
+  search-service:
+    build:
+      context: .
+      dockerfile: docker/search.Dockerfile
+    image: vitrine/search-service
+    restart: unless-stopped
+    deploy:
+      replicas: ${SEARCH_REPLICAS:-2}    # plusieurs instances : Traefik répartit les requêtes
+    depends_on:
+      qdrant:
+        condition: service_started
+      user-service:
+        condition: service_healthy
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      DATA_DIR: data/raw/fashion-product-images-small
+      USER_SERVICE_URL: http://user-service:8001   # résolu par le DNS interne de Docker
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Définir INTERNAL_API_KEY dans .env}
+      USER_SERVICE_TIMEOUT: ${USER_SERVICE_TIMEOUT:-2}
+      BREAKER_FAIL_MAX: ${BREAKER_FAIL_MAX:-3}
+      BREAKER_RESET_SECONDS: ${BREAKER_RESET_SECONDS:-30}
+      CORS_ORIGINS: http://localhost:8080
+    volumes:
+      - ./data:/app/data:ro            # catalogue, vecteurs .npy et images (lecture seule)
+      - hf_models:/models              # modèles CLIP téléchargés une seule fois
+    labels: *search-labels
+
+  user-service:
+    build:
+      context: .
+      dockerfile: docker/user.Dockerfile
+    image: vitrine/user-service
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-app}
+      JWT_SECRET: ${JWT_SECRET:?Définir JWT_SECRET dans .env}
+      JWT_EXPIRE_MIN: ${JWT_EXPIRE_MIN:-120}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      CORS_ORIGINS: http://localhost:8080
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.users.rule: PathPrefix(`/api/auth`) || PathPrefix(`/api/me`) || PathPrefix(`/api/feedback`) || PathPrefix(`/api/admin`)
+      traefik.http.routers.users.entrypoints: web
+      traefik.http.routers.users.middlewares: strip-api@docker,auth-ratelimit@docker
+      traefik.http.services.users.loadbalancer.server.port: "8001"
+      # Limite plus stricte : freine les essais de mots de passe
+      traefik.http.middlewares.auth-ratelimit.ratelimit.average: "5"
+      traefik.http.middlewares.auth-ratelimit.ratelimit.burst: "10"
+      traefik.http.middlewares.auth-ratelimit.ratelimit.period: 1s
+      # /internal/* n'est volontairement jamais routé : appels entre services uniquement
+
+  frontend:
+    build: ./frontend
+    image: vitrine/frontend
+    restart: unless-stopped
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.frontend.rule: PathPrefix(`/`)
+      traefik.http.routers.frontend.priority: "1"     # en dernier : après les routes /api
+      traefik.http.routers.frontend.entrypoints: web
+      traefik.http.services.frontend.loadbalancer.server.port: "80"
+
+  qdrant:
+    image: qdrant/qdrant:v1.13.4
+    restart: unless-stopped
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD dans .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-app} -d ${POSTGRES_DB:-app}"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata:
+  qdrant_data:
+  hf_models:

@@ -1,0 +1,11 @@
+.git
+.idea
+.vscode
+.venv
+venv
+.pytest_cache
+**/__pycache__
+data
+qdrant_storage
+frontend
+.env
