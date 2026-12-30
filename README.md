@@ -14,6 +14,8 @@ navigateur ──> Traefik :8080 ──┬── /api/search, /api/products, /ap
 search-service ──(HTTPX + circuit breaker)──> user-service   (historique des recherches)
 ```
 
+Supervision et pipeline : **Prometheus** (métriques et alertes), **Grafana** (tableau de bord), **DVC** (versions des données, pipeline `dvc.yaml`), **Airflow** (DAG planifié) — détails et questions de soutenance : **[docs/MLOPS.md](docs/MLOPS.md)**.
+
 Choix de Python plutôt que Spring Boot, correspondance avec Spring Cloud (passerelle, découverte de services, équilibrage, client HTTP, circuit breaker, configuration) et scénarios de démonstration : **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
 | Méthode de recherche | Rôle |
@@ -30,6 +32,9 @@ src/search_service/  microservice de recherche (FastAPI) + client HTTPX du servi
 src/user_service/    microservice utilisateurs (FastAPI) : comptes JWT, historique, retours, admin
 scripts/             préparation, indexation, démo, jeu de test, évaluation
 tests/               tests automatiques (faux encodeur, sans téléchargement de modèle)
+monitoring/          Prometheus (cibles, alertes) et Grafana (source de données, tableau de bord)
+airflow/dags/        DAG Airflow qui lance le pipeline DVC
+dvc.yaml, params.yaml  pipeline DVC : préparation -> indexation -> jeu de test -> évaluation
 frontend/            interface React
 docs/                plan, avancement, résultats d'évaluation
 docker/, docker-compose.yml      déploiement : Traefik, 2 services, interface, Qdrant, PostgreSQL
@@ -90,6 +95,13 @@ python scripts/evaluate.py --bm25-weights 0 0.3 0.5 1
 
 Arrêter le service de recherche avant (en mode Qdrant local, un seul programme peut ouvrir l'index). Résultats : `docs/EVALUATION.md`, détails dans `data/eval/per_query.csv`.
 
+Avec DVC, les étapes 2 et 4 se lancent en une commande, qui ne refait que ce qui a changé :
+
+```powershell
+dvc repro
+dvc metrics show
+```
+
 ## 5. Tests
 
 ```powershell
@@ -109,4 +121,6 @@ python scripts/demo_gateway.py                  # équilibrage de charge + limit
 ```
 
 Application : http://localhost:8080 · Tableau de bord Traefik : http://localhost:8081
+Prometheus : http://localhost:9090 · Grafana : http://localhost:3000 (admin / `GRAFANA_ADMIN_PASSWORD`)
+Airflow (optionnel) : `docker compose --profile pipeline up -d --build airflow`, puis http://localhost:8088
 Les deux instances du service de recherche chargent chacune les modèles CLIP (≈ 1 Go de RAM chacune) : `SEARCH_REPLICAS=1` dans `.env` si la machine manque de mémoire.

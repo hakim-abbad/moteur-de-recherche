@@ -1,0 +1,9 @@
+# Charge les tableaux de bord JSON du dossier monitoring/grafana/dashboards au démarrage.
+apiVersion: 1
+providers:
+  - name: moteur-de-recherche
+    folder: Moteur de recherche
+    type: file
+    allowUiUpdates: true           # modifiable dans l'interface (non sauvegardé dans le fichier)
+    options:
+      path: /var/lib/grafana/dashboards

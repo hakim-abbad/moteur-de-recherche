@@ -1,0 +1,152 @@
+schema: '2.0'
+stages:
+  prepare:
+    cmd: python scripts/prepare_data.py --limit 0
+    deps:
+    - path: data/raw/fashion-product-images-small
+      hash: md5
+      md5: ee4a4937d254bb71f7de819973d1415d.dir
+      size: 1144250620
+      nfiles: 88884
+    - path: scripts/prepare_data.py
+      hash: md5
+      md5: ab2c25962ea05d89a356473b20a22851
+      size: 1409
+    - path: src/search_engine/data.py
+      hash: md5
+      md5: 9ea621ebc90481302b203e3d8e9b89c0
+      size: 3363
+    params:
+      params.yaml:
+        prepare.limit: 0
+    outs:
+    - path: data/processed/catalog.parquet
+      hash: md5
+      md5: 0e07d1533077e5bf0c79635558fac6f5
+      size: 2963616
+  index:
+    cmd: python scripts/build_index.py --chunk 2000
+    deps:
+    - path: data/processed/catalog.parquet
+      hash: md5
+      md5: 0e07d1533077e5bf0c79635558fac6f5
+      size: 2963616
+    - path: scripts/build_index.py
+      hash: md5
+      md5: 55d5b37080d1dee7b65d340fec3b50ee
+      size: 4669
+    - path: src/search_engine/embeddings.py
+      hash: md5
+      md5: c5a94596b0a4a2635f585f0c4f297a7d
+      size: 2189
+    - path: src/search_engine/index.py
+      hash: md5
+      md5: 0b130eae596a36064a576f515acf7bf6
+      size: 2828
+    params:
+      params.yaml:
+        index.chunk: 2000
+    outs:
+    - path: data/processed/image_vectors.npy
+      hash: md5
+      md5: b00664aff2bb88314dda9a6791bf6146
+      size: 90955904
+    - path: data/processed/index_report.json
+      hash: md5
+      md5: e89c230fa502971a9cc7840833aee3e5
+      size: 144
+    - path: data/processed/text_vectors.npy
+      hash: md5
+      md5: 6745c6a0cb48e2eced1770a8b53bd002
+      size: 90955904
+  testset:
+    cmd: python scripts/make_testset.py --text 100 --image 50
+    deps:
+    - path: data/processed/catalog.parquet
+      hash: md5
+      md5: 0e07d1533077e5bf0c79635558fac6f5
+      size: 2963616
+    - path: scripts/make_testset.py
+      hash: md5
+      md5: b02e1e5f087ecc9d6b7f7b00f2bf5bc8
+      size: 1602
+    - path: src/search_engine/evaluation.py
+      hash: md5
+      md5: b0a881a680c745ab71374807a91572ce
+      size: 11557
+    params:
+      params.yaml:
+        testset.image: 50
+        testset.text: 100
+    outs:
+    - path: data/eval/image_queries.csv
+      hash: md5
+      md5: 2a899feaf0bfab864330df5a04e2d2b6
+      size: 6773
+    - path: data/eval/text_queries.csv
+      hash: md5
+      md5: f2a97ca405ff28010414f26a2f75ca2e
+      size: 13219
+  evaluate:
+    cmd: python scripts/evaluate.py --bm25-weights 0 0.3 0.5 1
+    deps:
+    - path: data/eval/image_queries.csv
+      hash: md5
+      md5: 2a899feaf0bfab864330df5a04e2d2b6
+      size: 6773
+    - path: data/eval/text_queries.csv
+      hash: md5
+      md5: f2a97ca405ff28010414f26a2f75ca2e
+      size: 13219
+    - path: data/processed/catalog.parquet
+      hash: md5
+      md5: 0e07d1533077e5bf0c79635558fac6f5
+      size: 2963616
+    - path: data/processed/image_vectors.npy
+      hash: md5
+      md5: b00664aff2bb88314dda9a6791bf6146
+      size: 90955904
+    - path: data/processed/index_report.json
+      hash: md5
+      md5: e89c230fa502971a9cc7840833aee3e5
+      size: 144
+    - path: data/processed/text_vectors.npy
+      hash: md5
+      md5: 6745c6a0cb48e2eced1770a8b53bd002
+      size: 90955904
+    - path: scripts/evaluate.py
+      hash: md5
+      md5: 0b2cc4b8dcccb109f95d74b62cd8cb2e
+      size: 5408
+    - path: src/search_engine/evaluation.py
+      hash: md5
+      md5: b0a881a680c745ab71374807a91572ce
+      size: 11557
+    - path: src/search_engine/search.py
+      hash: md5
+      md5: 07d973716590091e8998f09e8469e0a6
+      size: 8711
+    params:
+      params.yaml:
+        evaluate.bm25_weights: 0 0.3 0.5 1
+    outs:
+    - path: data/eval/methods.csv
+      hash: md5
+      md5: 973cee3e61f36cf8278e18c32947dff4
+      size: 285
+    - path: data/eval/metrics.json
+      hash: md5
+      md5: 6b690ce604e498e0a4fc23efc339d5b2
+      size: 1304
+    - path: data/eval/per_query.csv
+      hash: md5
+      md5: 5729e530cbcf369a4f88c2f80d576d06
+      size: 411265
+    - path: data/eval/summary.csv
+      hash: md5
+      md5: ccc167641a8374ccf93b5d1640e5ff62
+      size: 1789
+    - path: docs/EVALUATION.md
+      hash: md5
+      md5: 78af1ec2cfb9b85b6362dfd781505257
+      size: 6780

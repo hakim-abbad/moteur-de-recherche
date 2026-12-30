@@ -1,0 +1,7 @@
+{
+  "products": 44412,
+  "collection": "products",
+  "qdrant": "local",
+  "catalog_signature": "44412_15970_51623",
+  "vector_size": 512
+}

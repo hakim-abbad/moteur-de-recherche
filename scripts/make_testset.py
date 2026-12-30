@@ -32,7 +32,7 @@ def main() -> None:
     image = generate_image_queries(catalog, n=args.image)
     text.to_csv(EVAL_DIR / "text_queries.csv", index=False)
     image.to_csv(EVAL_DIR / "image_queries.csv", index=False)
-    print(f"{len(text)} requêtes texte ({args.text} combinaisons x FR/EN), "
+    print(f"{len(text)} requêtes texte ({len(text) // 2} combinaisons x FR/EN, {args.text} demandées), "
           f"{len(image)} requêtes image -> {EVAL_DIR}")
     print(text[["query_id", "query"]].head(10).to_string(index=False))
 

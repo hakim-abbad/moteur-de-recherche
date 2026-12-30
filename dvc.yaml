@@ -1,0 +1,86 @@
+# Pipeline DVC : préparation -> indexation -> jeu de test -> évaluation.
+#
+#   dvc repro          exécute les étapes dont une dépendance (code, données, paramètre) a changé
+#   dvc dag            affiche le graphe des étapes
+#   dvc metrics show   affiche data/eval/metrics.json ; `dvc metrics diff` compare à HEAD
+#   dvc plots show     graphique nDCG@10 par méthode (fichier HTML)
+#   dvc push / pull    envoie / récupère les données et vecteurs sur le stockage distant
+#
+# Git versionne le code, dvc.yaml et dvc.lock (empreintes MD5 de chaque fichier) ;
+# DVC stocke les gros fichiers (images, catalogue, vecteurs) dans son cache .dvc/cache.
+# L'étape « index » remplit Qdrant (dossier qdrant_storage en local, ou serveur si QDRANT_URL
+# est défini). En mode local, arrêter l'API avant `dvc repro` (un seul processus à la fois).
+
+stages:
+  prepare:
+    cmd: python scripts/prepare_data.py --limit ${prepare.limit}
+    deps:
+      - data/raw/fashion-product-images-small    # suivi par DVC (data/raw/....dvc)
+      - scripts/prepare_data.py
+      - src/search_engine/data.py
+    params:
+      - prepare.limit
+    outs:
+      - data/processed/catalog.parquet
+
+  index:
+    cmd: python scripts/build_index.py --chunk ${index.chunk}
+    deps:
+      - data/processed/catalog.parquet
+      - scripts/build_index.py
+      - src/search_engine/embeddings.py
+      - src/search_engine/index.py
+    params:
+      - index.chunk
+    outs:
+      - data/processed/image_vectors.npy
+      - data/processed/text_vectors.npy
+      # Rapport d'indexation (et non le dossier qdrant_storage) : marche aussi avec le serveur
+      # Qdrant de Docker. Petit fichier JSON, versionné par Git plutôt que par le cache DVC.
+      - data/processed/index_report.json:
+          cache: false
+
+  testset:
+    cmd: python scripts/make_testset.py --text ${testset.text} --image ${testset.image}
+    deps:
+      - data/processed/catalog.parquet
+      - scripts/make_testset.py
+      - src/search_engine/evaluation.py
+    params:
+      - testset.text
+      - testset.image
+    outs:
+      - data/eval/text_queries.csv
+      - data/eval/image_queries.csv
+
+  evaluate:
+    cmd: python scripts/evaluate.py --bm25-weights ${evaluate.bm25_weights}
+    deps:
+      - data/processed/catalog.parquet
+      - data/processed/image_vectors.npy
+      - data/processed/text_vectors.npy
+      - data/processed/index_report.json     # garantit que l'indexation est passée avant
+      - data/eval/text_queries.csv
+      - data/eval/image_queries.csv
+      - scripts/evaluate.py
+      - src/search_engine/search.py
+      - src/search_engine/evaluation.py
+    params:
+      - evaluate.bm25_weights
+    outs:
+      - data/eval/per_query.csv:
+          cache: false
+      - data/eval/summary.csv:
+          cache: false
+      - docs/EVALUATION.md:
+          cache: false
+    metrics:
+      - data/eval/metrics.json:
+          cache: false
+    plots:
+      - data/eval/methods.csv:
+          cache: false
+          template: bar_horizontal
+          x: ndcg@10
+          y: method
+          title: nDCG@10 par méthode

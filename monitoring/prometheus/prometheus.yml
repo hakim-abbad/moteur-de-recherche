@@ -1,0 +1,34 @@
+# Configuration de Prometheus : quelles cibles lire (« scrape ») et à quelle fréquence.
+# Prometheus va chercher les métriques lui-même (modèle pull) sur la route /metrics de chaque cible.
+
+global:
+  scrape_interval: 5s        # lecture toutes les 5 s (court pour la démo, 15-30 s en production)
+  evaluation_interval: 5s    # fréquence d'évaluation des règles d'alerte
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  # Service de recherche : plusieurs instances (deploy.replicas). Le DNS interne de Docker
+  # renvoie une adresse IP par instance pour le nom « search-service » : Prometheus les
+  # découvre toutes et les lit séparément, même quand on change le nombre d'instances.
+  - job_name: search-service
+    dns_sd_configs:
+      - names: [search-service]
+        type: A
+        port: 8000
+        refresh_interval: 10s
+
+  - job_name: user-service
+    static_configs:
+      - targets: ["user-service:8001"]
+
+  # Traefik expose ses propres métriques (requêtes par routeur, codes HTTP dont les 429
+  # de la limitation de débit, durées) sur un point d'entrée dédié, non publié.
+  - job_name: traefik
+    static_configs:
+      - targets: ["traefik:8082"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

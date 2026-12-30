@@ -1,8 +1,14 @@
-# Données et index (trop lourds pour Git)
-data/raw/
-data/processed/
+# Données et index (trop lourds pour Git) : suivis par DVC (dvc.yaml, *.dvc, dvc.lock).
+# Git garde seulement les petits fichiers .dvc qui pointent vers le cache DVC.
+data/raw/*
+!data/raw/*.dvc
+!data/raw/.gitignore
+data/processed/*
+!data/processed/index_report.json
 qdrant_storage/
 *.npy
+# Graphiques générés par `dvc plots show`
+dvc_plots/
 # Python
 __pycache__/
 *.pyc

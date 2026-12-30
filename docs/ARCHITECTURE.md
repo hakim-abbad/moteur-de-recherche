@@ -24,6 +24,9 @@ flowchart LR
     S1 & S2 -->|HTTPX + circuit breaker<br/>DNS « user-service »| U
     S1 & S2 --> Q[(Qdrant)]
     U --> P[(PostgreSQL)]
+    PR[(Prometheus)] -.->|/metrics| T & S1 & S2 & U
+    G[Grafana] --> PR
+    A[Airflow<br/>profil pipeline] -->|dvc repro| Q
 ```
 
 | Service | Rôle | Données | Image |
@@ -33,6 +36,8 @@ flowchart LR
 | `user-service` | Comptes JWT, historique, retours, statistiques | PostgreSQL (seul à y accéder) | `docker/user.Dockerfile` |
 | `frontend` | Interface React compilée | — | `frontend/Dockerfile` |
 | `qdrant`, `postgres` | Bases de données | volumes Docker | images officielles |
+| `prometheus`, `grafana` | Métriques, alertes, tableau de bord (voir [MLOPS.md](MLOPS.md)) | volumes Docker | images officielles |
+| `airflow` (profil `pipeline`) | Lance le pipeline DVC chaque semaine | base SQLite | `docker/airflow.Dockerfile` |
 
 Chaque service a sa propre base et ses propres dépendances : `user-service` n'embarque ni PyTorch ni le moteur.
 

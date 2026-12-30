@@ -213,3 +213,15 @@ Documentation interactive : http://localhost:8000/docs (recherche) et http://loc
 - **Mets à jour `docs/PLAN.md`** quand une tâche avance.
 - Textes de l'interface et documentation en **français**. Ne commite jamais `.env`.
 - Demande-moi avant toute grosse refonte ou toute nouvelle dépendance.
+
+## Mise à jour du 30 décembre : supervision et pipeline
+
+Ajoutés à la demande de l'enseignant (soutenance le mercredi 6 janvier), détails dans `docs/MLOPS.md` :
+
+- **Prometheus** : route `/metrics` dans les deux services (`src/*/metrics.py`, `prometheus-client`, un registre par service), métriques Traefik sur un point d'entrée interne `:8082`, découverte des instances de recherche par le DNS Docker (`monitoring/prometheus/prometheus.yml`), 5 règles d'alerte (`alerts.yml`). Port 9090.
+- **Grafana** : source de données et tableau de bord de 23 panneaux déclarés par fichiers (`monitoring/grafana/`). Port 3000.
+- **DVC** : `dvc.yaml` (prepare -> index + testset -> evaluate), `params.yaml`. `build_index.py` écrit `data/processed/index_report.json` et `evaluate.py` écrit `data/eval/metrics.json` et `methods.csv`. Le `.gitignore` laisse passer les fichiers `.dvc` de `data/raw/`.
+- **Airflow 3.1** : `airflow/dags/pipeline_recherche.py` (une tâche par étape DVC, porte de qualité `min_ndcg`, vérification du service), image `docker/airflow.Dockerfile`, service `airflow` sous le profil `pipeline`. Port 8088.
+- Tests : 58 (dont `tests/test_metrics.py`). Vérifié hors Docker : vrais Prometheus 3.1 et Traefik 3.3 lisant les deux services (toutes les requêtes du tableau de bord renvoient des données), `dvc repro` complet, `airflow dags test` réussi et porte de qualité qui bloque. Grafana et `docker compose up` restent à vérifier sur Docker Desktop.
+
+Partie d'Achraf : vérifier `docker compose up -d --build`, Prometheus (Status > Targets : toutes les cibles UP), Grafana, et jouer les scénarios de démo de `docs/MLOPS.md`.

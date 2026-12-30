@@ -1,7 +1,7 @@
 # Plan, répartition et avancement
 
 Objectif : version complète le **21 décembre**, marge et présentation jusqu'au 27.
-Mis à jour le 12 décembre (passage en microservices).
+Mis à jour le 30 décembre (Prometheus, Grafana, DVC, Airflow ; soutenance le 6 janvier).
 
 ## Choix techniques
 
@@ -32,17 +32,20 @@ Mis à jour le 12 décembre (passage en microservices).
 | Sécurité : authentification, autorisation, secrets | ✅ Fait (JWT, bcrypt, rôles, historique privé, secrets dans `.env`) | Achraf |
 | Évaluation : qualité, temps de réponse, erreurs | 🟡 Scripts prêts — à lancer après l'index complet | Hakim |
 | Déploiement : Docker, guide, démo | 🟡 Docker et guide écrits — à tester sur Docker Desktop, vidéo de démo à faire | Achraf |
-| Maintenance : tests, versions, suivi des erreurs | 🟡 55 tests, journalisation par service — reste : noter les versions des modèles dans le rapport | Les deux |
+| Supervision et pipeline : Prometheus, Grafana, DVC, Airflow | ✅ Code, configuration et tests faits (voir `docs/MLOPS.md`) — 🟡 `dvc init` / `dvc repro` sur le vrai catalogue, `docker compose` à tester | Hakim (DVC, Airflow) / Achraf (Prometheus, Grafana) |
+| Maintenance : tests, versions, suivi des erreurs | 🟡 58 tests, journalisation par service — reste : noter les versions des modèles dans le rapport | Les deux |
 | Microservices : passerelle, découverte, équilibrage, client HTTP, circuit breaker, configuration | ✅ Code et tests faits — 🟡 `docker compose` à tester sur Docker Desktop | Hakim (search-service, client) / Achraf (user-service, Traefik, Compose) |
 
-## Calendrier restant
+## Calendrier restant (soutenance le mercredi 6 janvier)
 
-| Période | Hakim | Achraf |
+| Jour | Hakim | Achraf |
 |---|---|---|
-| 12–14 déc. | Finir l'index complet, lancer `make_testset.py` et `evaluate.py`, réglage du poids BM25 | Relire et comprendre le code React / auth / DB ; tester l'interface avec le vrai index |
-| 15–17 déc. | Analyse des erreurs (`docs/EVALUATION.md`), 20–30 requêtes écrites à la main | Tester `docker compose` sur Docker Desktop, scénarios de `docs/ARCHITECTURE.md` (panne, équilibrage, 429) |
-| 18–20 déc. | Chapitres « moteur » et « évaluation » du rapport | Chapitres « application » et « déploiement », vidéo de démo |
-| 21–27 déc. | Relecture, slides, répétition (ensemble) | Relecture, slides, répétition (ensemble) |
+| Mer. 30 – jeu. 31 déc. | Index complet, `dvc init`, `dvc add`, `dvc repro` (évaluation), commit et push | `docker compose up -d --build` sur Docker Desktop, indexation dans Qdrant serveur |
+| Ven. 1 janv. | Relire DVC et Airflow, lancer le DAG dans Docker | Vérifier Prometheus (Targets, Alerts) et le tableau de bord Grafana |
+| Sam. 2 janv. | Analyse des erreurs (`docs/EVALUATION.md`) | Scénarios de démo de `docs/MLOPS.md` (équilibrage, 429, panne) |
+| Dim. 3 janv. | Test complet ensemble, de bout en bout | Test complet ensemble, de bout en bout |
+| Lun. 4 janv. | Rapport et slides : moteur, évaluation, DVC, Airflow | Rapport et slides : microservices, supervision ; vidéo de démo de secours |
+| Mar. 5 janv. | Répétition et questions de `docs/MLOPS.md` (ensemble) | Répétition et questions (ensemble) |
 
 ## Contrat API (résumé, détail sur http://localhost:8000/docs)
 

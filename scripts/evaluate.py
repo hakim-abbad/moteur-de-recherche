@@ -5,10 +5,12 @@ Usage :
   python scripts/evaluate.py --bm25-weights 0 0.3 0.5 1   # + variantes de l'hybride (réglage)
   python scripts/evaluate.py --limit 20                   # essai rapide sur 20 requêtes
 
-Sorties : data/eval/per_query.csv, data/eval/summary.csv, docs/EVALUATION.md
+Sorties : data/eval/per_query.csv, data/eval/summary.csv, data/eval/metrics.json (lu par
+`dvc metrics show`), data/eval/methods.csv (graphique `dvc plots show`), docs/EVALUATION.md
 Attention : en mode Qdrant local, arrêter l'API avant (un seul processus à la fois).
 """
 import argparse
+import json
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -40,6 +42,19 @@ def load_queries(limit: int | None) -> pd.DataFrame:
     if limit:
         text, image = text.head(limit), image.head(max(1, limit // 4))
     return pd.concat([text, image], ignore_index=True)
+
+
+def write_dvc_outputs(per_query: pd.DataFrame) -> None:
+    """Métriques par méthode (toutes langues confondues), suivies par DVC entre les versions."""
+    g = per_query.groupby("method")
+    by_method = g[["p@10", "ndcg@10", "mrr", "hit@10"]].mean().round(4)
+    by_method["latency_p95_ms"] = g["latency_ms"].quantile(0.95).round(1)
+    by_method["n_queries"] = g.size()
+    metrics = {m: {k: (int(v) if k == "n_queries" else float(v)) for k, v in row.items()}
+               for m, row in by_method.iterrows()}
+    (EVAL_DIR / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    by_method.reset_index()[["method", "ndcg@10", "p@10", "mrr"]].to_csv(
+        EVAL_DIR / "methods.csv", index=False)
 
 
 def main() -> None:
@@ -74,6 +89,7 @@ def main() -> None:
     EVAL_DIR.mkdir(parents=True, exist_ok=True)
     res.per_query.to_csv(EVAL_DIR / "per_query.csv", index=False)
     res.summary.to_csv(EVAL_DIR / "summary.csv", index=False)
+    write_dvc_outputs(res.per_query)
 
     report = [
         "# Résultats de l'évaluation",

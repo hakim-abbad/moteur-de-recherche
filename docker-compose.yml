@@ -10,6 +10,8 @@
 # Lancer :     docker compose up -d --build                 puis  http://localhost:8080
 # Indexer :    docker compose run --rm search-service python scripts/build_index.py --reuse
 # Tableau de bord Traefik : http://localhost:8081
+# Supervision : Prometheus http://localhost:9090 (cibles, alertes)  Grafana http://localhost:3000
+# Pipeline :    docker compose --profile pipeline up -d --build airflow  puis http://localhost:8088
 
 x-search-labels: &search-labels
   traefik.enable: "true"
@@ -37,6 +39,11 @@ services:
       - --api.insecure=true          # tableau de bord sans authentification : TP uniquement
       - --accesslog=true
       - --ping=true
+      # Métriques Prometheus de Traefik, sur un point d'entrée interne (non publié)
+      - --entrypoints.metrics.address=:8082
+      - --metrics.prometheus=true
+      - --metrics.prometheus.entrypoint=metrics
+      - --metrics.prometheus.addRoutersLabels=true
     ports:
       - "8080:80"                    # point d'entrée unique de l'application
       - "8081:8080"                  # tableau de bord Traefik
@@ -132,7 +139,64 @@ services:
       interval: 5s
       retries: 10
 
+  # ---------- supervision ----------
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro    # prometheus.yml + alerts.yml
+      - prometheus_data:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    restart: unless-stopped
+    depends_on: [prometheus]
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/moteur-recherche.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro   # source de données
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro    # tableau de bord JSON
+      - grafana_data:/var/lib/grafana
+
+  # ---------- orchestration (optionnelle) ----------
+  # Démarrer : docker compose --profile pipeline up -d --build airflow   puis http://localhost:8088
+  airflow:
+    profiles: [pipeline]               # pas lancé par un simple « docker compose up »
+    build:
+      context: .
+      dockerfile: docker/airflow.Dockerfile
+    image: vitrine/airflow
+    restart: unless-stopped
+    command: standalone                # serveur web, planificateur et exécution dans un conteneur
+    depends_on: [qdrant]
+    ports:
+      - "8088:8080"
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/project/airflow/dags
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"   # sans connexion : TP uniquement
+      PROJECT_DIR: /opt/project
+      QDRANT_URL: http://qdrant:6333             # l'indexation remplit le Qdrant du compose
+      SEARCH_SERVICE_URL: http://search-service:8000
+      HF_HOME: /opt/airflow/hf                   # modèles CLIP (dans le volume airflow_data)
+      DVC_NO_ANALYTICS: "1"
+    volumes:
+      - .:/opt/project                 # code, .git, dvc.yaml, données : DVC y écrit ses sorties
+      - airflow_data:/opt/airflow      # base SQLite d'Airflow, journaux, modèles
+
 volumes:
   pgdata:
+  prometheus_data:
+  grafana_data:
+  airflow_data:
   qdrant_data:
   hf_models:

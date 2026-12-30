@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from .db import SessionLocal, init_db
+from .metrics import setup_metrics
 from .routes import router
 from .settings import settings
 
@@ -38,6 +39,7 @@ app = FastAPI(title="Service utilisateurs",
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins.split(","),
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(router)
+setup_metrics(app)
 
 
 @app.middleware("http")

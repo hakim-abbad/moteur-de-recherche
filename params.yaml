@@ -1,0 +1,17 @@
+# Paramètres du pipeline DVC (dvc.yaml).
+# DVC note la valeur de chaque paramètre utilisé par une étape : si on en change un,
+# `dvc repro` ne relance que les étapes qui en dépendent (et celles qui viennent après).
+# `dvc params diff` montre ce qui a changé depuis le dernier commit.
+
+prepare:
+  limit: 0            # 0 = tout le catalogue (44 412 produits) ; ex. 3000 pour un essai rapide
+
+index:
+  chunk: 2000         # taille des morceaux d'encodage sauvegardés (reprise après interruption)
+
+testset:
+  text: 100           # combinaisons type + couleur + genre (x2 : une requête FR et une EN)
+  image: 50           # requêtes image (photos du catalogue)
+
+evaluate:
+  bm25_weights: "0 0.3 0.5 1"   # variantes de l'hybride testées (poids de BM25 dans la fusion RRF)

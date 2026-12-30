@@ -2,3 +2,4 @@
 -r requirements/search.txt
 -r requirements/user.txt
 pytest>=8.0
+dvc>=3.50          # versionnement des données et pipeline (dvc.yaml)

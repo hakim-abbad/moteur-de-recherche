@@ -7,8 +7,12 @@ Usage :
 
 L'encodage des images est fait par morceaux sauvegardés dans data/processed/chunks/ :
 si le calcul est interrompu (≈ 44 000 images sur CPU), il reprend là où il s'était arrêté.
+
+Écrit aussi data/processed/index_report.json (produits indexés, cible Qdrant, durées) :
+c'est la sortie suivie par DVC, que Qdrant soit en mode local ou serveur (Docker, Airflow).
 """
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
@@ -81,9 +85,17 @@ def main() -> None:
     client = get_client()
     create_collection(client)
     upsert_products(client, catalog, image_vectors, text_vectors)
+    n_indexed = client.count(settings.collection_name).count
     client.close()
+    if n_indexed != n:
+        sys.exit(f"Index incomplet : {n_indexed} produits dans Qdrant au lieu de {n}")
     print(f"Produits indexés : {n}")
     print(f"Écriture Qdrant : {time.perf_counter() - t2:.1f} s")
+    report = {"products": n, "collection": settings.collection_name,
+              "qdrant": settings.qdrant_url or "local", "catalog_signature": signature,
+              "vector_size": int(image_vectors.shape[1])}
+    (settings.processed_dir / "index_report.json").write_text(json.dumps(report, indent=2),
+                                                              encoding="utf-8")
 
 
 if __name__ == "__main__":

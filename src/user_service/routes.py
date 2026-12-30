@@ -25,6 +25,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .db import Feedback, SearchLog, User, get_db
+from .metrics import FEEDBACK, LOGINS, REGISTRATIONS, SEARCHES_RECORDED
 from .security import (ADMIN_EMAIL, create_access_token, get_current_user, hash_password,
                        require_admin, require_internal_key, verify_password)
 
@@ -128,7 +129,9 @@ def _token_response(user: User) -> TokenOut:
 def _authenticate(db: Session, email: str, password: str) -> User:
     user = db.scalar(select(User).where(User.email == email.strip().lower()))
     if user is None or not user.is_active or not verify_password(password, user.password_hash):
+        LOGINS.labels("failure").inc()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email ou mot de passe incorrect")
+    LOGINS.labels("success").inc()
     return user
 
 
@@ -143,6 +146,7 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
     except IntegrityError:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Un compte existe déjà avec cet email")
+    REGISTRATIONS.inc()
     return _token_response(user)
 
 
@@ -191,6 +195,7 @@ def record_search(body: SearchRecordIn, user: User = Depends(get_current_user),
                     n_results=len(body.result_ids), latency_ms=round(body.latency_ms, 1))
     db.add(row)
     db.commit()
+    SEARCHES_RECORDED.labels(body.kind).inc()
     return SearchRecordOut(search_id=row.id)
 
 
@@ -214,6 +219,7 @@ def give_feedback(body: FeedbackIn, user: User = Depends(get_current_user),
                       product_id=body.product_id, relevant=body.relevant)
         db.add(fb)
     db.commit()
+    FEEDBACK.labels(str(body.relevant).lower()).inc()
     return fb
 
 

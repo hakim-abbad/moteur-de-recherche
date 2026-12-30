@@ -12,6 +12,7 @@ Routes :
     GET  /products/{id}/image    photo du produit
     GET  /facets                 valeurs possibles des filtres
     GET  /health                 état du service (et du circuit breaker)
+    GET  /metrics                métriques Prometheus (voir metrics.py)
 
 Si la requête porte un jeton JWT, la recherche est enregistrée dans l'historique par un appel
 au service utilisateurs (voir user_client.py). En-têtes de réponse :
@@ -42,6 +43,7 @@ from starlette.concurrency import run_in_threadpool
 from search_engine.config import settings as engine_settings
 from search_engine.search import SearchEngine, SearchResult
 
+from .metrics import HISTORY, observe_search, setup_metrics
 from .schemas import Facets, FiltersIn, Health, Product, TextSearchRequest
 from .settings import settings
 from .user_client import InvalidToken, UserServiceClient
@@ -113,6 +115,11 @@ app.add_middleware(
 )
 
 
+setup_metrics(app,
+              breaker_state=lambda: holder.users.breaker_state if holder.users else None,
+              catalog_size=lambda: len(holder.engine.catalog) if holder.engine is not None else 0)
+
+
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     t0 = time.perf_counter()
@@ -161,6 +168,7 @@ async def record(users: UserServiceClient, authorization: Optional[str], respons
     except InvalidToken:
         raise HTTPException(401, "Jeton invalide ou expiré", headers={"WWW-Authenticate": "Bearer"})
     response.headers["X-History"] = res.status
+    HISTORY.labels(res.status).inc()
     if res.search_id is not None:
         response.headers["X-Search-Id"] = str(res.search_id)
 
@@ -203,6 +211,7 @@ async def search_text(req: TextSearchRequest, response: Response,
 
     results = await run_in_threadpool(run)
     ms = 1000 * (time.perf_counter() - t0)
+    observe_search("text", req.method, ms / 1000, len(results))
     response.headers["X-Search-Time-Ms"] = f"{ms:.1f}"
     await record(users, authorization, response, kind="text", query=query, method=req.method,
                  filters=req.filters, results=results, latency_ms=ms)
@@ -249,6 +258,7 @@ async def search_image(
 
     results = await run_in_threadpool(run)
     ms = 1000 * (time.perf_counter() - t0)
+    observe_search("image", "image", ms / 1000, len(results))
     response.headers["X-Search-Time-Ms"] = f"{ms:.1f}"
     await record(users, authorization, response, kind="image", query=image.filename or "image",
                  method="image", filters=filters, results=results, latency_ms=ms)
@@ -270,6 +280,7 @@ def similar(product_id: int, response: Response,
         raise HTTPException(404, f"Produit {product_id} introuvable")
     with holder.lock:
         results = engine.similar_products(product_id, limit=limit)
+    observe_search("similar", "image", time.perf_counter() - t0, len(results))
     response.headers["X-Search-Time-Ms"] = f"{1000 * (time.perf_counter() - t0):.1f}"
     return to_products(engine, results)
 
